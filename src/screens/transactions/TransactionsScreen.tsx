@@ -4,7 +4,7 @@ import { colors } from '@/src/constants/colors';
 import { useProfile } from '@/src/context/ProfileContext';
 import { db } from '@/src/firebaseConfig';
 import { getUserSplits } from '@/src/services/firebase/splitService';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { ArrowLeftRight, FileText, SlidersHorizontal } from 'lucide-react-native';
 import {
     collection,
@@ -18,7 +18,7 @@ import {
     type QueryConstraint,
     type QueryDocumentSnapshot,
 } from 'firebase/firestore';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import {
     ActivityIndicator,
     FlatList,
@@ -108,12 +108,12 @@ export default function TransactionsScreen() {
     }
   }, [currentProfile, filters]);
 
-  useEffect(() => {
-    pagination.current = { hasMore: true, loadingMore: false, lastDocument: null };
-    // The query result is external data and is applied after the Firestore request.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    void loadTransactions(true);
-  }, [loadTransactions]);
+  useFocusEffect(
+    useCallback(() => {
+      pagination.current = { hasMore: true, loadingMore: false, lastDocument: null };
+      void loadTransactions(true);
+    }, [loadTransactions]),
+  );
 
   const activeFilterLabels: string[] = [];
   if (filters.type && filters.type !== 'all') {

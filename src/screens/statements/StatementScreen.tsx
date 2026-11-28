@@ -7,7 +7,7 @@ import { EXPENSE_CATEGORIES, INCOME_CATEGORIES } from '@/src/constants/categorie
 import { formatCurrency, formatShortDate } from '@/src/utils/format';
 import { toLocalDateKey } from '@/src/utils/validation';
 import type { SharedExpenseSplit } from '@/types/finance';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import {
   collection,
   getDocs,
@@ -332,11 +332,11 @@ export default function StatementScreen() {
     }
   }, [currentProfile, startDate, endDate]);
 
-  useEffect(() => {
-    // Loading is asynchronous; the callback manages its own loading state.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    void loadStatement();
-  }, [loadStatement]);
+  useFocusEffect(
+    useCallback(() => {
+      void loadStatement();
+    }, [loadStatement]),
+  );
 
   const categoryOptions = useMemo(() => {
     const fromRows = transactions.map((transaction) => String(transaction.category || 'Other')).filter(Boolean);

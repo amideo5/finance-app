@@ -2,10 +2,10 @@ import { colors } from '@/src/constants/colors';
 import { useProfile } from '@/src/context/ProfileContext';
 import { db } from '@/src/firebaseConfig';
 import { updateInvestmentDetails } from '@/src/services/firebase/investmentsService';
-import { useLocalSearchParams, useRouter, Stack } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useRouter, Stack } from 'expo-router';
 import { doc, getDoc } from 'firebase/firestore';
 import { ArrowLeft, Check } from 'lucide-react-native';
-import { useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -22,10 +22,12 @@ export default function EditInvestmentScreen() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 
-  useEffect(() => {
-    let active = true;
-    const load = async () => {
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
+      const load = async () => {
       if (!currentProfile || !investmentId) { setLoading(false); return; }
+      setLoading(true);
       try {
         const snapshot = await getDoc(doc(db, 'profiles', currentProfile.id, 'investments', investmentId));
         if (!snapshot.exists()) throw new Error('This investment could not be found.');
@@ -40,8 +42,9 @@ export default function EditInvestmentScreen() {
       } finally { if (active) setLoading(false); }
     };
     void load();
-    return () => { active = false; };
-  }, [currentProfile, investmentId]);
+      return () => { active = false; };
+    }, [currentProfile, investmentId]),
+  );
 
   const save = async () => {
     if (!currentProfile || !investmentId || !name.trim()) {

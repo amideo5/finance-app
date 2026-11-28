@@ -3,9 +3,9 @@ import { useProfile } from '@/src/context/ProfileContext';
 import { db } from '@/src/firebaseConfig';
 import { assignHistoricalTransactions, getAccounts } from '@/src/services/firebase/accountsService';
 import { FinanceAccount } from '@/types/finance';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { collection, getDocs, orderBy, query } from 'firebase/firestore';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -96,7 +96,7 @@ export default function HistoricalTransactionsScreen() {
     }
   }, [currentProfile?.id]);
 
-  useEffect(() => { void load(); }, [load]);
+  useFocusEffect(useCallback(() => { void load(); }, [load]));
 
   const bankAccounts = useMemo(() => accounts.filter(a => a.type !== 'cash'), [accounts]);
   const toggle = (id: string) => setSelected(old => old.includes(id) ? old.filter(x => x !== id) : [...old, id]);

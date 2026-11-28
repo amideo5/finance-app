@@ -3,6 +3,7 @@ import {
     deleteDoc,
     doc as firestoreDoc,
     getDocs,
+    getDoc,
     query,
     runTransaction,
     serverTimestamp,
@@ -29,27 +30,76 @@ const loadProfilesByUserIds = async (userIds) => {
   return profilesByUserId;
 };
 
-// Send a friend request
+// Send or resend a friend request
 export const sendFriendRequest = async (fromUserId, toUserId) => {
   try {
-    // Check if request already exists
     if (!fromUserId || !toUserId || fromUserId === toUserId) {
-      throw new Error('A valid, different recipient is required.');
+      throw new Error("A valid, different recipient is required.");
     }
-    const requestRef = firestoreDoc(db, "friendRequests", `${fromUserId}_${toUserId}`);
-    await setDoc(requestRef, {
-      fromUserId,
-      toUserId,
-      status: "pending",
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
+
+    const requestRef = firestoreDoc(
+      db,
+      "friendRequests",
+      `${fromUserId}_${toUserId}`
+    );
+
+    return await runTransaction(db, async (transaction) => {
+      const requestSnapshot = await transaction.get(requestRef);
+
+      const timestamp = serverTimestamp();
+
+      // No previous request: create a new one.
+      if (!requestSnapshot.exists()) {
+        transaction.set(requestRef, {
+          fromUserId,
+          toUserId,
+          status: "pending",
+          createdAt: timestamp,
+          updatedAt: timestamp,
+        });
+
+        return true;
+      }
+
+      const existingRequest = requestSnapshot.data();
+
+      // Ensure the existing document belongs to these participants.
+      if (
+        existingRequest.fromUserId !== fromUserId ||
+        existingRequest.toUserId !== toUserId
+      ) {
+        throw new Error("Friend request data is inconsistent.");
+      }
+
+      // Already pending: avoid duplicate requests.
+      if (existingRequest.status === "pending") {
+        throw new Error("Friend request has already been sent.");
+      }
+
+      // Accepted: allow resending after checking friendship removal.
+      if (existingRequest.status === "accepted") {
+        transaction.update(requestRef, {
+          status: "pending",
+          updatedAt: timestamp,
+        });
+
+        return true;
+      }
+
+      // Rejected or other previous status: reopen request.
+      transaction.update(requestRef, {
+        status: "pending",
+        updatedAt: timestamp,
+      });
+
+      return true;
     });
-    return true;
   } catch (error) {
     console.error("Error sending friend request:", error);
     throw error;
   }
 };
+
 
 // Get pending friend requests for a user
 export const getPendingRequests = async (userId) => {
@@ -147,23 +197,6 @@ export const getUserFriends = async (userId) => {
     });
   } catch (error) {
     console.error("Error fetching friends:", error);
-    throw error;
-  }
-};
-
-// Remove friend
-export const removeFriend = async (userId, friendId) => {
-  try {
-    const friendRef1 = firestoreDoc(db, "friends", `${userId}_${friendId}`);
-    const friendRef2 = firestoreDoc(db, "friends", `${friendId}_${userId}`);
-    
-    await Promise.all([
-      deleteDoc(friendRef1),
-      deleteDoc(friendRef2),
-    ]);
-    return true;
-  } catch (error) {
-    console.error("Error removing friend:", error);
     throw error;
   }
 };

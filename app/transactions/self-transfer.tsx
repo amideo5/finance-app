@@ -1,6 +1,6 @@
 import { useProfile } from "@/src/context/ProfileContext";
 import { db } from "@/src/firebaseConfig";
-import { useRouter } from "expo-router";
+import { useFocusEffect, useRouter } from "expo-router";
 import { colors } from "@/src/constants/colors";
 import { LinearGradient } from "expo-linear-gradient";
 import { ArrowLeft, ArrowLeftRight, CalendarDays, CheckCircle2, FileText, Wallet } from "lucide-react-native";
@@ -11,7 +11,7 @@ import {
   runTransaction,
   serverTimestamp,
 } from "firebase/firestore";
-import { useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -47,33 +47,37 @@ export default function SelfTransferScreen() {
   const [loadingAccounts, setLoadingAccounts] = useState(true);
   const [saving, setSaving] = useState(false);
 
-  useEffect(() => {
-    const loadAccounts = async () => {
-      if (!currentProfile) {
-        setLoadingAccounts(false);
-        return;
-      }
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
+      const loadAccounts = async () => {
+        setLoadingAccounts(true);
+        if (!currentProfile) {
+          setLoadingAccounts(false);
+          return;
+        }
 
-      try {
-        const snapshot = await getDocs(
-          collection(db, "profiles", currentProfile.id, "accounts")
-        );
-        const loaded = snapshot.docs.map((d) => ({
-          id: d.id,
-          ...d.data(),
-        })) as Account[];
+        try {
+          const snapshot = await getDocs(
+            collection(db, "profiles", currentProfile.id, "accounts")
+          );
+          const loaded = snapshot.docs.map((d) => ({
+            id: d.id,
+            ...d.data(),
+          })) as Account[];
+          if (active) setAccounts(loaded);
+        } catch (error) {
+          console.error("Failed to load accounts:", error);
+          if (active) Alert.alert("Error", "Could not load your accounts.");
+        } finally {
+          if (active) setLoadingAccounts(false);
+        }
+      };
 
-        setAccounts(loaded);
-      } catch (error) {
-        console.error("Failed to load accounts:", error);
-        Alert.alert("Error", "Could not load your accounts.");
-      } finally {
-        setLoadingAccounts(false);
-      }
-    };
-
-    void loadAccounts();
-  }, [currentProfile]);
+      void loadAccounts();
+      return () => { active = false; };
+    }, [currentProfile]),
+  );
 
   const amount = Number(amountText);
 

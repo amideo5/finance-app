@@ -6,7 +6,7 @@ import {
   sendFriendRequest,
 } from '@/src/services/firebase/friendsService';
 import { searchProfilesByName } from '@/src/services/firebase/profilesService';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
 import {
   ArrowLeft,
@@ -19,7 +19,7 @@ import {
   UsersRound,
   X,
 } from 'lucide-react-native';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -65,11 +65,11 @@ export default function AddFriendScreen() {
     }
   }, [currentProfile?.userId]);
 
-  useEffect(() => {
-    // Refresh relationship state whenever the active profile changes.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    void loadInitialData();
-  }, [loadInitialData]);
+  useFocusEffect(
+    useCallback(() => {
+      void loadInitialData();
+    }, [loadInitialData]),
+  );
 
   const handleSearch = async (text: string) => {
     setSearchQuery(text);

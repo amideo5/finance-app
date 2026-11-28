@@ -5,9 +5,9 @@ import { addInvestment } from '@/src/services/firebase/investmentsService';
 import { getAccounts } from '@/src/services/firebase/accountsService';
 import { isValidDateKey, toDateKey } from '@/src/services/calculations/investmentGrowth';
 import { fetchMutualFundHistoricalNav, fetchStockHistoricalPrice, searchMutualFundSchemes, searchStocks } from '@/src/services/marketData/investmentPrices';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { ArrowLeft, Check, Landmark, Plus } from 'lucide-react-native';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Alert,
   ScrollView,
@@ -101,19 +101,21 @@ export default function AddInvestmentScreen() {
     return { quantity, tradeValue, totalCost: tradeValue + fee, unspent: Math.max(0, budget - tradeValue - fee) };
   })();
 
-  useEffect(() => {
-    let mounted = true;
-    if (!currentProfile?.id) {
-      setAccounts([]);
+  useFocusEffect(
+    useCallback(() => {
+      let mounted = true;
+      if (!currentProfile?.id) {
+        setAccounts([]);
+        return () => { mounted = false; };
+      }
+      getAccounts(currentProfile.id)
+        .then((rows: any[]) => {
+          if (mounted) setAccounts(rows.filter((item) => String(item.type || '').toLowerCase() === 'bank'));
+        })
+        .catch((error) => console.warn('Could not load bank accounts for RD source:', error));
       return () => { mounted = false; };
-    }
-    getAccounts(currentProfile.id)
-      .then((rows: any[]) => {
-        if (mounted) setAccounts(rows.filter((item) => String(item.type || '').toLowerCase() === 'bank'));
-      })
-      .catch((error) => console.warn('Could not load bank accounts for RD source:', error));
-    return () => { mounted = false; };
-  }, [currentProfile?.id]);
+    }, [currentProfile?.id]),
+  );
 
   useEffect(() => {
     if (assetClass !== 'stock' || !marketDataId || manualExecutionPrice || !isValidDateKey(startDate) || startDate > toDateKey()) {

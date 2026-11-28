@@ -9,7 +9,7 @@ import { getUserSplits } from '@/src/services/firebase/splitService';
 import { formatCurrency } from '@/src/utils/format';
 import { getExcludedSourceAmountInPaise, getReportableTransactions } from '@/src/utils/splitReporting';
 import { toLocalDateKey } from '@/src/utils/validation';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import {
   collection,
   getAggregateFromServer,
@@ -21,7 +21,7 @@ import {
 } from 'firebase/firestore';
 import { Plus, Sparkles, FileText } from 'lucide-react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -164,15 +164,15 @@ export default function DashboardScreen() {
     }
   }, [currentProfile]);
 
-  useEffect(() => {
-    if (currentProfile) {
-      // Refresh dashboard values from Firestore for the active profile.
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      void loadDashboardData();
-    } else {
-      requestVersion.current += 1;
-    }
-  }, [currentProfile, loadDashboardData]);
+  useFocusEffect(
+    useCallback(() => {
+      if (currentProfile) {
+        void loadDashboardData();
+      } else {
+        requestVersion.current += 1;
+      }
+    }, [currentProfile, loadDashboardData]),
+  );
 
   const onRefresh = () => {
     loadDashboardData();

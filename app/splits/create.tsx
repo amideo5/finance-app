@@ -1,6 +1,6 @@
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { collection, doc, getDoc, getDocs } from 'firebase/firestore';
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { ArrowLeft, Check, ChevronRight, Info, ReceiptText, Sparkles, UsersRound, WalletCards } from 'lucide-react-native';
@@ -53,9 +53,10 @@ export default function CreateSplit() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 
-  useEffect(() => {
-    let mounted = true;
-    const load = async () => {
+  useFocusEffect(
+    useCallback(() => {
+      let mounted = true;
+      const load = async () => {
       if (!currentProfile) {
         setLoading(false);
         return;
@@ -90,10 +91,11 @@ export default function CreateSplit() {
       } finally {
         if (mounted) setLoading(false);
       }
-    };
-    void load();
-    return () => { mounted = false; };
-  }, [currentProfile, selectedTransactionId]);
+      };
+      void load();
+      return () => { mounted = false; };
+    }, [currentProfile, selectedTransactionId]),
+  );
 
   const totalAmountInPaise = source ? Math.round(Number(source.amount) * 100) : 0;
   const participantIds = useMemo(() => [

@@ -1,6 +1,6 @@
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { doc, getDoc } from 'firebase/firestore';
-import { useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -99,10 +99,11 @@ export default function TransactionDetail() {
   const [retryToken, setRetryToken] = useState(0);
   const [isLockedSplitSource, setIsLockedSplitSource] = useState(false);
 
-  useEffect(() => {
-    let active = true;
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
 
-    const load = async () => {
+      const load = async () => {
       setLoading(true);
       setLoadError(null);
       setTransaction(null);
@@ -155,7 +156,8 @@ export default function TransactionDetail() {
     return () => {
       active = false;
     };
-  }, [transactionId, currentProfile?.id, retryToken]);
+    }, [transactionId, currentProfile?.id, currentProfile?.userId, retryToken]),
+  );
 
   const canSplit = Boolean(
     transaction &&

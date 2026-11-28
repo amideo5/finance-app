@@ -3,9 +3,9 @@ import { ACCOUNT_TYPES } from '@/src/constants/categories';
 import { colors } from '@/src/constants/colors';
 import { useProfile } from '@/src/context/ProfileContext';
 import { addAccount, deleteAccount, getAccounts, updateAccount } from '@/src/services/firebase/accountsService';
-import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
+import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { ArrowLeft, Check, CreditCard, Landmark, Wallet, Trash2 } from 'lucide-react-native';
-import { useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -23,10 +23,12 @@ export default function AddAccountScreen() {
   const [initialLoading, setInitialLoading] = useState(Boolean(accountId));
   const isEditing = Boolean(accountId);
 
-  useEffect(() => {
-    let active = true;
-    const load = async () => {
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
+      const load = async () => {
       if (!accountId || !currentProfile) { setInitialLoading(false); return; }
+      setInitialLoading(true);
       try {
         const list = await getAccounts(currentProfile.id);
         const account = list.find((item) => item.id === accountId);
@@ -41,8 +43,9 @@ export default function AddAccountScreen() {
       } finally { if (active) setInitialLoading(false); }
     };
     void load();
-    return () => { active = false; };
-  }, [accountId, currentProfile]);
+      return () => { active = false; };
+    }, [accountId, currentProfile]),
+  );
 
   const saveAccount = async () => {
     const initialBalance = Number(balance);

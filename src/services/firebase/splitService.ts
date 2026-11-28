@@ -22,6 +22,7 @@ const ROUTES = {
   health: '',
   createSplit: 'create-shared-expense',
   cancelSplit: 'cancel-shared-expense',
+  removeFriend: 'remove-friend',
   getNetworkNetBalances: 'get-network-net-balances',
   requestSplitRepayment: 'request-split-repayment',
   acceptSplitRepayment: 'accept-split-repayment',
@@ -242,6 +243,11 @@ export async function cancelRepayment(input: { splitId: string; settlementId: st
 
 export async function cancelSplit(splitId: string): Promise<void> {
   await callSupabaseSplitFunction<{ splitId: string }, { cancelled: boolean }>('cancelSplit', { splitId });
+}
+
+/** Remove a friendship only when it is no longer tied to an unsettled split. */
+export async function removeFriendConnection(friendId: string): Promise<void> {
+  await callSupabaseSplitFunction<{ friendId: string }, { removed: boolean }>('removeFriend', { friendId });
 }
 
 export async function requestFriendSettlement(input: {

@@ -1,6 +1,6 @@
 
 import { importPKCS8, importX509, SignJWT, jwtVerify } from "npm:jose@6";
-import { buildMutualFriendshipKeys, calculateFriendshipAwarePlan, deduplicateFriendSettlementRecords, deriveNetSettlementSplitStatuses, getCompleteFriendshipCliqueForPair, getCliqueSettlementCapacity } from "../_shared/settlement.ts";
+import { buildMutualFriendshipKeys, calculateFriendshipAwarePlan, deduplicateFriendSettlementRecords, deriveNetSettlementSplitStatuses, getCompleteFriendshipCliqueForPair, getCliqueSettlementCapacity, getFriendRemovalBlockReason } from "../_shared/settlement.ts";
 
 const projectId = Deno.env.get("FIREBASE_PROJECT_ID");
 const serviceAccountB64 = Deno.env.get("GOOGLE_SERVICE_ACCOUNT_JSON_B64");
@@ -2305,6 +2305,152 @@ async function closePendingSettlement(
   }
 }
 
+/**
+ * Remove a friendship only after the shared-expense ledger confirms that the
+ * relationship is no longer needed by an unsettled split or accepted group-net
+ * settlement. Both mirrored friendship records are deleted atomically.
+ */
+async function removeFriendConnection(
+  uid: string,
+  data: Record<string, unknown>,
+): Promise<{ removed: boolean }> {
+  const friendId = assertId(data.friendId, "Friend user ID");
+  if (friendId === uid) throw new Error("You cannot remove yourself as a friend");
+
+  const transactionId = await beginFirestoreTransaction();
+  let committed = false;
+  try {
+    const ledgerLockDoc = await getFirestoreDocumentInTransaction(SETTLEMENT_LEDGER_LOCK_PATH, transactionId);
+    const [forwardFriendDoc, reverseFriendDoc, splitDocs, friendSettlementDocs] = await Promise.all([
+      getFirestoreDocumentInTransaction(`friends/${uid}_${friendId}`, transactionId),
+      getFirestoreDocumentInTransaction(`friends/${friendId}_${uid}`, transactionId),
+      queryEntireCollectionInTransaction("splits", transactionId),
+      queryEntireCollectionInTransaction("friendSettlements", transactionId),
+    ]);
+
+    if (!forwardFriendDoc && !reverseFriendDoc) {
+      await firestoreRequest(":rollback", { method: "POST", body: JSON.stringify({ transaction: transactionId }) });
+      committed = true;
+      return { removed: false };
+    }
+
+    if (forwardFriendDoc) {
+      const row = fsDocData(forwardFriendDoc);
+      if (row.userId !== uid || row.friendId !== friendId) {
+        throw new Error("The friendship record is inconsistent and cannot be removed safely");
+      }
+    }
+    if (reverseFriendDoc) {
+      const row = fsDocData(reverseFriendDoc);
+      if (row.userId !== friendId || row.friendId !== uid) {
+        throw new Error("The friendship record is inconsistent and cannot be removed safely");
+      }
+    }
+
+    const splitRecords = splitDocs.map((doc) => {
+      const split = fsDocData(doc);
+      return {
+        id: doc.name?.split("/").at(-1) ?? "",
+        participantIds: Array.isArray(split.participantIds)
+          ? split.participantIds.filter((id): id is string => typeof id === "string")
+          : [],
+        status: String(split.status ?? ""),
+      };
+    });
+
+    const parsedFriendSettlements = friendSettlementDocs.map((doc) => {
+      const item = fsDocData(doc);
+      return {
+        id: doc.name?.split("/").at(-1) ?? "",
+        fromUserId: String(item.fromUserId ?? ""),
+        toUserId: String(item.toUserId ?? ""),
+        amountInPaise: assertPaise(item.amountInPaise, "Friend settlement amount", true),
+        status: String(item.status ?? ""),
+        idempotencyKey: typeof item.idempotencyKey === "string" ? item.idempotencyKey : undefined,
+        settlementMode: typeof item.settlementMode === "string" ? item.settlementMode : undefined,
+        settlementGroupUserIds: Array.isArray(item.settlementGroupUserIds)
+          ? item.settlementGroupUserIds.filter((id): id is string => typeof id === "string")
+          : undefined,
+      };
+    });
+
+    const splitObligations = splitDocs.flatMap((doc) => {
+      const split = fsDocData(doc);
+      if (split.status === "cancelled") return [];
+      const splitId = doc.name?.split("/").at(-1) ?? "";
+      const rows = Array.isArray(split.obligations)
+        ? split.obligations as Array<Record<string, unknown>>
+        : [];
+      return rows.map((obligation) => {
+        const amountInPaise = assertPaise(obligation.amountInPaise, "Split obligation", false);
+        const acceptedAmountInPaise = assertPaise(
+          obligation.acceptedAmountInPaise ?? 0,
+          "Accepted split repayment",
+          true,
+        );
+        const pendingAmountInPaise = assertPaise(
+          obligation.pendingAmountInPaise ?? 0,
+          "Pending split repayment",
+          true,
+        );
+        if (acceptedAmountInPaise > amountInPaise || pendingAmountInPaise > amountInPaise - acceptedAmountInPaise) {
+          throw new Error("Accepted and pending split repayments exceed an obligation");
+        }
+        if (split.status === "settled" && (acceptedAmountInPaise !== amountInPaise || pendingAmountInPaise !== 0)) {
+          throw new Error("Settled split status conflicts with outstanding obligation amounts");
+        }
+        return {
+          splitId,
+          fromUserId: typeof obligation.fromUserId === "string" ? obligation.fromUserId : "",
+          toUserId: typeof obligation.toUserId === "string" ? obligation.toUserId : "",
+          amountInPaise,
+          acceptedAmountInPaise,
+        };
+      });
+    });
+    const derivedSplitStatuses = deriveNetSettlementSplitStatuses(
+      splitObligations,
+      parsedFriendSettlements,
+    );
+
+    const removalBlockReason = getFriendRemovalBlockReason(
+      uid,
+      friendId,
+      splitRecords,
+      derivedSplitStatuses,
+      parsedFriendSettlements,
+    );
+    if (removalBlockReason === "unsettled_shared_split") {
+      throw new Error("This friend is part of an unsettled shared split with you. Settle or cancel every shared split involving both of you before removing this friendship. This also applies when another participant owes the money directly.");
+    }
+    if (removalBlockReason === "historical_group_settlement") {
+      throw new Error("This friendship is part of an accepted group-net settlement. It cannot be removed because the settlement is tied to the original friendship-group history.");
+    }
+
+    const writes: unknown[] = [];
+    if (forwardFriendDoc) {
+      writes.push({
+        delete: fsDocumentName(`friends/${uid}_${friendId}`),
+        currentDocument: { exists: true },
+      });
+    }
+    if (reverseFriendDoc) {
+      writes.push({
+        delete: fsDocumentName(`friends/${friendId}_${uid}`),
+        currentDocument: { exists: true },
+      });
+    }
+    writes.push(settlementLedgerLockWrite(ledgerLockDoc));
+    await commitFirestoreTransaction(transactionId, writes);
+    committed = true;
+    return { removed: true };
+  } finally {
+    if (!committed) {
+      try { await firestoreRequest(":rollback", { method: "POST", body: JSON.stringify({ transaction: transactionId }) }); } catch {}
+    }
+  }
+}
+
 async function cancelSharedExpense(uid: string, data: Record<string, unknown>) {
   const splitId = assertId(data.splitId, "Split ID");
   const splitPath = `splits/${splitId}`;
@@ -2462,6 +2608,12 @@ Deno.serve(async (req: Request) => {
 
     if (req.method === "POST" && url.pathname.endsWith("/get-network-net-balances")) {
       const result = await getNetworkNetBalancesForUser(uid);
+      return Response.json(result, { status: 200, headers: corsHeaders });
+    }
+
+    if (req.method === "POST" && url.pathname.endsWith("/remove-friend")) {
+      const body = await req.json() as Record<string, unknown>;
+      const result = await removeFriendConnection(uid, body);
       return Response.json(result, { status: 200, headers: corsHeaders });
     }
 

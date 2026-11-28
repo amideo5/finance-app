@@ -8,8 +8,7 @@ import {
     getPendingRequests,
     getSentRequests,
     getUserFriends,
-    rejectFriendRequest,
-    removeFriend
+    rejectFriendRequest
 } from '@/src/services/firebase/friendsService';
 import {
   acceptFriendSettlement,
@@ -18,13 +17,14 @@ import {
   getUserSplitLedger,
   rejectFriendSettlement,
   requestFriendSettlement,
+  removeFriendConnection,
 } from '@/src/services/firebase/splitService';
 import type { FinanceAccount, FriendSettlement, UnresolvedFriendObligation } from '@/types/finance';
 import { buildMaps, getOutstandingObligations, type SettlementSuggestion } from '@/src/utils/splitUtils';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, CheckCircle2, ChevronRight, CircleAlert, Clock3, Info, Layers3, Receipt, Search, ShieldCheck, UserPlus, Users, Wallet, X } from 'lucide-react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import {
     ActivityIndicator,
     Alert,
@@ -353,14 +353,13 @@ export default function FriendsScreen() {
     }
   };
 
-  useEffect(() => {
-    if (currentProfile) {
-      // Fetch remote friend and split records when the active profile changes.
-      // eslint-disable-next-line react-hooks/set-state-in-effect
+  useFocusEffect(
+    useCallback(() => {
+      if (!currentProfile) return;
       void loadFriendsData();
       void loadSplits();
-    }
-  }, [currentProfile, loadFriendsData, loadSplits]);
+    }, [currentProfile, loadFriendsData, loadSplits]),
+  );
 
   const handleAcceptRequest = async (requestId: string, fromUserId: string) => {
     try {
@@ -409,19 +408,19 @@ export default function FriendsScreen() {
   const handleRemoveFriend = async (friendId: string, friendName: string) => {
     Alert.alert(
       'Remove Friend',
-      `Are you sure you want to remove ${friendName} as a friend?`,
+      `Are you sure you want to remove ${friendName} as a friend? Friends who share an unsettled split cannot be removed until it is settled or cancelled. A friend included in an accepted group-net settlement is also protected to preserve that historical group balance.`,
       [
         { text: 'Cancel', onPress: () => { }, style: 'cancel' },
         {
           text: 'Remove',
           onPress: async () => {
             try {
-              await removeFriend(currentProfile!.userId, friendId);
+              await removeFriendConnection(friendId);
               Alert.alert('Success', 'Friend removed');
               loadFriendsData();
             } catch (error) {
               console.error('Error removing friend:', error);
-              Alert.alert('Error', 'Failed to remove friend');
+              Alert.alert('Could not remove friend', error instanceof Error ? error.message : 'Please try again.');
             }
           },
           style: 'destructive',

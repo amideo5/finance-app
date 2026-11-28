@@ -4,8 +4,8 @@ import { EXPENSE_CATEGORIES, INCOME_CATEGORIES } from '@/src/constants/categorie
 import { colors } from '@/src/constants/colors';
 import { useAuth } from '@/src/context/AuthContext';
 import { useProfile } from '@/src/context/ProfileContext';
-import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
+import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
+import { useCallback, useState } from 'react';
 import { Alert, Modal, RefreshControl, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { ArrowLeft, CalendarDays, Check, ChevronDown, Search, X } from 'lucide-react-native';
@@ -81,20 +81,22 @@ export default function AddExpenseScreen() {
     }
   }, [currentProfile, selectedPaymentMode]);
 
-  useEffect(() => {
-    if (currentProfile) {
-      // Async account loading synchronizes the selected profile with Firestore.
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      void loadAccounts();
-    }
-  }, [currentProfile, loadAccounts]);
+  useFocusEffect(
+    useCallback(() => {
+      if (currentProfile) {
+        void loadAccounts();
+      }
+    }, [currentProfile, loadAccounts]),
+  );
 
 
   // Load an existing ordinary transaction when this form is opened in edit mode.
-  useEffect(() => {
-    let active = true;
-    const loadTransaction = async () => {
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
+      const loadTransaction = async () => {
       if (!transactionId || !currentProfile) { setInitialLoading(false); return; }
+      setInitialLoading(true);
       try {
         const ref = doc(db, 'profiles', currentProfile.id, 'transactions', transactionId);
         const snapshot = await getDoc(ref);
@@ -121,8 +123,9 @@ export default function AddExpenseScreen() {
       } finally { if (active) setInitialLoading(false); }
     };
     void loadTransaction();
-    return () => { active = false; };
-  }, [transactionId, currentProfile]);
+      return () => { active = false; };
+    }, [transactionId, currentProfile]),
+  );
 
   // -------------------------------------------------------
   // SUBMIT TRANSACTION (Firebase)

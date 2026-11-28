@@ -672,3 +672,43 @@ export function deriveNetSettlementSplitStatuses(
   }
   return result;
 }
+export type FriendRemovalSplitRecord = {
+  id: string;
+  participantIds: string[];
+  status: string;
+};
+
+export type FriendRemovalBlockReason =
+  | 'unsettled_shared_split'
+  | 'historical_group_settlement';
+
+/**
+ * Prevent removing an edge that is still part of an unsettled shared expense,
+ * even when the two friends do not owe each other directly. Also preserve an
+ * accepted clique-net transfer's immutable friendship-group snapshot.
+ */
+export function getFriendRemovalBlockReason(
+  userId: string,
+  friendId: string,
+  splits: FriendRemovalSplitRecord[],
+  splitStatuses: Record<string, NetSettlementSplitStatus>,
+  friendSettlements: LedgerFriendSettlement[],
+): FriendRemovalBlockReason | null {
+  const hasHistoricalGroupSettlement = friendSettlements.some((settlement) =>
+    settlement.status === 'accepted'
+    && settlement.settlementMode === 'clique_net'
+    && settlement.settlementGroupUserIds?.includes(userId)
+    && settlement.settlementGroupUserIds?.includes(friendId),
+  );
+  if (hasHistoricalGroupSettlement) return 'historical_group_settlement';
+
+  const sharesUnsettledSplit = splits.some((split) => {
+    if (split.status === 'cancelled' || split.status === 'settled') return false;
+    const participants = new Set(split.participantIds);
+    if (!participants.has(userId) || !participants.has(friendId)) return false;
+    return splitStatuses[split.id] !== 'settled';
+  });
+
+  return sharesUnsettledSplit ? 'unsettled_shared_split' : null;
+}
+

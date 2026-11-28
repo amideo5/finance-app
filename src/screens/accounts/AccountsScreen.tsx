@@ -3,10 +3,10 @@ import { colors } from '@/src/constants/colors';
 import { useProfile } from '@/src/context/ProfileContext';
 import { backfillCashTransactions, getAccounts, getOrCreateCashAccount } from '@/src/services/firebase/accountsService';
 import { FinanceAccount } from '@/types/finance';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { ArrowRight, History, Plus, Wallet, WalletCards } from 'lucide-react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { Alert, RefreshControl, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { formatCurrency } from '@/src/utils/format';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -49,11 +49,11 @@ export default function AccountsScreen() {
     }
   }, [currentProfile]);
 
-  useEffect(() => {
-    // Load the selected profile's accounts when the active profile changes.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    void loadAccounts();
-  }, [loadAccounts]);
+  useFocusEffect(
+    useCallback(() => {
+      void loadAccounts();
+    }, [loadAccounts]),
+  );
 
   const totalBalance = accounts.reduce((total, account) => total + Number(account.balance || 0), 0);
   const visibleAccounts = accounts.filter((account) => {
