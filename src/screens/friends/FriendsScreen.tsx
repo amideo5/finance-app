@@ -20,7 +20,7 @@ import {
   removeFriendConnection,
 } from '@/src/services/firebase/splitService';
 import type { FinanceAccount, FriendSettlement, UnresolvedFriendObligation } from '@/types/finance';
-import { buildMaps, getOutstandingObligations, type SettlementSuggestion } from '@/src/utils/splitUtils';
+import { buildMaps, filterSplitsBySearch, getOutstandingObligations, type SettlementSuggestion } from '@/src/utils/splitUtils';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, CheckCircle2, ChevronRight, CircleAlert, Clock3, Info, Layers3, Receipt, Search, ShieldCheck, UserPlus, Users, Wallet, X } from 'lucide-react-native';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -48,6 +48,7 @@ export default function FriendsScreen() {
   const [sentRequests, setSentRequests] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const [splitSearchQuery, setSplitSearchQuery] = useState('');
   const [peopleLimit, setPeopleLimit] = useState(30);
   const [requestLimit, setRequestLimit] = useState(30);
   const [incomingLimit, setIncomingLimit] = useState(30);
@@ -458,6 +459,8 @@ export default function FriendsScreen() {
     const totalSharedPaise = splits.filter((split) => split.status !== 'cancelled')
       .reduce((sum, split) => sum + split.totalAmountInPaise, 0);
     const netPaise = totalOwed - totalYouOwe;
+    const matchingSplits = filterSplitsBySearch(splits, splitSearchQuery);
+    const displayedSplits = splitSearchQuery.trim() ? matchingSplits : matchingSplits.slice(0, 10);
 
     return (
       <View style={styles.tabContent}>
@@ -592,10 +595,29 @@ export default function FriendsScreen() {
         )}
 
         <View style={styles.splitSection}>
-          <View style={styles.contentSectionHeading}><View><Text style={styles.sectionTitle}>Recent splits</Text><Text style={styles.sectionCaption}>Your latest shared expenses</Text></View><View style={styles.sectionCountBadge}><Text style={styles.sectionCountText}>{splits.length}</Text></View></View>
+          <View style={styles.contentSectionHeading}><View><Text style={styles.sectionTitle}>Recent splits</Text><Text style={styles.sectionCaption}>{splitSearchQuery.trim() ? `${matchingSplits.length} matching split${matchingSplits.length === 1 ? '' : 's'}` : 'Latest 10 · search all splits below'}</Text></View><View style={styles.sectionCountBadge}><Text style={styles.sectionCountText}>{splitSearchQuery.trim() ? matchingSplits.length : splits.length}</Text></View></View>
+          <View style={styles.splitSearch}>
+            <Search size={16} color={colors.textLight} />
+            <TextInput
+              value={splitSearchQuery}
+              onChangeText={setSplitSearchQuery}
+              style={styles.peopleSearchInput}
+              placeholder="Search all splits by title, person, date…"
+              placeholderTextColor={colors.textLight}
+              returnKeyType="search"
+              accessibilityLabel="Search all splits"
+            />
+            {splitSearchQuery ? (
+              <TouchableOpacity accessibilityRole="button" accessibilityLabel="Clear split search" onPress={() => setSplitSearchQuery('')}>
+                <X size={16} color={colors.textLight} />
+              </TouchableOpacity>
+            ) : null}
+          </View>
           {splits.length === 0 ? (
             <View style={styles.compactEmpty}><Receipt size={22} color={colors.textLight} /><Text style={styles.compactEmptyText}>Shared expenses will appear here.</Text></View>
-          ) : splits.slice(0, 10).map((split) => (
+          ) : displayedSplits.length === 0 ? (
+            <Text style={styles.noSearchResults}>No splits match this search.</Text>
+          ) : displayedSplits.map((split) => (
             <TouchableOpacity key={split.id} style={styles.recentSplitCard} onPress={() => router.push(`/splits/${split.id}`)} activeOpacity={0.82}>
               <View style={styles.recentSplitIcon}><Receipt size={19} color={colors.primary} /></View>
               <View style={styles.recentSplitCopy}>
@@ -1149,6 +1171,7 @@ export default function FriendsScreen() {
 
 const styles = StyleSheet.create({
   peopleSearch: { marginHorizontal: 18, marginTop: 12, marginBottom: 4, minHeight: 43, borderRadius: 13, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border, flexDirection: 'row', alignItems: 'center', gap: 9, paddingHorizontal: 12 },
+  splitSearch: { minHeight: 43, borderRadius: 13, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border, flexDirection: 'row', alignItems: 'center', gap: 9, paddingHorizontal: 12, marginBottom: 10 },
   peopleSearchInput: { flex: 1, color: colors.text, fontSize: 12, paddingVertical: 10 },
   loadMorePeople: { minHeight: 42, borderWidth: 1, borderColor: colors.border, borderRadius: 12, justifyContent: 'center', alignItems: 'center', marginTop: 10, backgroundColor: colors.card },
   loadMorePeopleText: { color: colors.primary, fontSize: 11, fontWeight: '800' },

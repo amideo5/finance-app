@@ -1,6 +1,15 @@
 
 import { importPKCS8, importX509, SignJWT, jwtVerify } from "npm:jose@6";
-import { buildMutualFriendshipKeys, calculateFriendshipAwarePlan, deduplicateFriendSettlementRecords, deriveNetSettlementSplitStatuses, getCompleteFriendshipCliqueForPair, getCliqueSettlementCapacity, getFriendRemovalBlockReason } from "../_shared/settlement.ts";
+import {
+  buildMutualFriendshipKeys,
+  calculateFriendshipAwarePlan,
+  deduplicateFriendSettlementRecords,
+  deriveNetSettlementSplitStatuses,
+  getCompleteFriendshipCliqueForPair,
+  getCliqueSettlementCapacity,
+  getFriendRemovalBlockReason,
+  readSettlementAccountBalanceInPaise,
+} from "../_shared/settlement.ts";
 
 const projectId = Deno.env.get("FIREBASE_PROJECT_ID");
 const serviceAccountB64 = Deno.env.get("GOOGLE_SERVICE_ACCOUNT_JSON_B64");
@@ -1429,12 +1438,14 @@ async function acceptFriendSettlement(
 
     const payerAccount = fsDocData(payerAccountDoc);
     const recipientAccount = fsDocData(recipientAccountDoc);
-    const payerBalance = Number(payerAccount.balance ?? 0);
-    const recipientBalance = Number(recipientAccount.balance ?? 0);
-    if (!Number.isFinite(payerBalance) || !Number.isFinite(recipientBalance)) {
-      throw new Error("Both selected accounts must have valid numeric balances");
-    }
-    const payerBalancePaise = Math.round(payerBalance * 100);
+    const payerBalancePaise = readSettlementAccountBalanceInPaise(
+      payerAccount.balanceInPaise,
+      payerAccount.balance,
+    );
+    const recipientBalancePaise = readSettlementAccountBalanceInPaise(
+      recipientAccount.balanceInPaise,
+      recipientAccount.balance,
+    );
     if (payerBalancePaise < amountInPaise) {
       const accountName = typeof payerAccount.name === "string" && payerAccount.name.trim()
         ? payerAccount.name.trim()
@@ -1442,6 +1453,11 @@ async function acceptFriendSettlement(
       throw new Error(`Insufficient balance in ${accountName}. Available ₹${(payerBalancePaise / 100).toFixed(2)}, required ₹${(amountInPaise / 100).toFixed(2)}. The sender must add funds or cancel and resend from a funded account.`);
     }
     const amount = amountInPaise / 100;
+    const nextPayerBalancePaise = payerBalancePaise - amountInPaise;
+    const nextRecipientBalancePaise = recipientBalancePaise + amountInPaise;
+    if (!Number.isSafeInteger(nextRecipientBalancePaise)) {
+      throw new Error("The receiving account balance exceeds the safe whole-paise range");
+    }
     const now = new Date().toISOString();
     const date = now.slice(0, 10);
     const payerAccountName = typeof payerAccount.name === "string" ? payerAccount.name : "selected account";
@@ -1474,8 +1490,8 @@ async function acceptFriendSettlement(
     await commitFirestoreTransaction(transactionId, [
       { update: { name: fsDocumentName(payerTransactionPath), fields: Object.fromEntries(Object.entries(payerTransaction).map(([key, value]) => [key, fsEncode(value)])) }, currentDocument: { exists: false } },
       { update: { name: fsDocumentName(recipientTransactionPath), fields: Object.fromEntries(Object.entries(recipientTransaction).map(([key, value]) => [key, fsEncode(value)])) }, currentDocument: { exists: false } },
-      { update: { name: fsDocumentName(`profiles/${fromProfileId}/accounts/${fromAccountId}`), fields: { balance: fsEncode((payerBalancePaise - amountInPaise) / 100), updatedAt: fsEncode(now) } }, updateMask: { fieldPaths: ["balance", "updatedAt"] }, currentDocument: { exists: true } },
-      { update: { name: fsDocumentName(`profiles/${recipientProfileId}/accounts/${recipientAccountId}`), fields: { balance: fsEncode(Math.round((recipientBalance + amount) * 100) / 100), updatedAt: fsEncode(now) } }, updateMask: { fieldPaths: ["balance", "updatedAt"] }, currentDocument: { exists: true } },
+      { update: { name: fsDocumentName(`profiles/${fromProfileId}/accounts/${fromAccountId}`), fields: { balance: fsEncode(nextPayerBalancePaise / 100), balanceInPaise: fsEncode(nextPayerBalancePaise), updatedAt: fsEncode(now) } }, updateMask: { fieldPaths: ["balance", "balanceInPaise", "updatedAt"] }, currentDocument: { exists: true } },
+      { update: { name: fsDocumentName(`profiles/${recipientProfileId}/accounts/${recipientAccountId}`), fields: { balance: fsEncode(nextRecipientBalancePaise / 100), balanceInPaise: fsEncode(nextRecipientBalancePaise), updatedAt: fsEncode(now) } }, updateMask: { fieldPaths: ["balance", "balanceInPaise", "updatedAt"] }, currentDocument: { exists: true } },
       { update: { name: fsDocumentName(settlementPath), fields: Object.fromEntries(Object.entries({ status: "accepted", acceptedAt: now, acceptedBy: uid, recipientProfileId, recipientAccountId, payerTransactionId, recipientTransactionId }).map(([key, value]) => [key, fsEncode(value)])) }, updateMask: { fieldPaths: ["status", "acceptedAt", "acceptedBy", "recipientProfileId", "recipientAccountId", "payerTransactionId", "recipientTransactionId"] }, currentDocument: { exists: true } },
       settlementLedgerLockWrite(ledgerLockDoc),
     ]);

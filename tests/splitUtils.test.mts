@@ -4,13 +4,19 @@ import {
   allocateEqualShares,
   calculateNetBalances,
   calculateFriendNetBalances,
+  filterSplitsBySearch,
   getOutstandingObligations,
   simplifyDebts,
   simplifyDebtsWithFriendships,
   validateCustomShares,
 } from '../src/utils/splitUtils.ts';
 import type { SharedExpenseSplit, SplitSettlement } from '../types/finance.ts';
-import { deriveNetSettlementSplitStatuses, type LedgerFriendSettlement, type SplitLedgerObligation } from '../supabase/functions/_shared/settlement.ts';
+import {
+  deriveNetSettlementSplitStatuses,
+  readSettlementAccountBalanceInPaise,
+  type LedgerFriendSettlement,
+  type SplitLedgerObligation,
+} from '../supabase/functions/_shared/settlement.ts';
 
 function split(overrides: Partial<SharedExpenseSplit> = {}): SharedExpenseSplit {
   return {
@@ -57,6 +63,23 @@ test('creator excluded: creator has zero consumption allocation but receives all
   assert.equal(creatorExcluded.participants.some((participant) => participant.userId === 'A'), false);
 });
 
+test('split search can find older splits by title, participant, date, status, or amount', () => {
+  const olderSplit = split({
+    id: 'older-split',
+    title: 'Weekend trip',
+    sourceDate: '2025-03-14',
+    totalAmountInPaise: 125_500,
+    settlementDisplayStatus: 'settlement_started',
+    participants: [{ userId: 'friend-1', displayName: 'Alex', shareAmountInPaise: 125_500 }],
+  });
+  assert.deepEqual(filterSplitsBySearch([split(), olderSplit], 'weekend'), [olderSplit]);
+  assert.deepEqual(filterSplitsBySearch([split(), olderSplit], 'alex'), [olderSplit]);
+  assert.deepEqual(filterSplitsBySearch([split(), olderSplit], '2025-03'), [olderSplit]);
+  assert.deepEqual(filterSplitsBySearch([split(), olderSplit], 'settlement started'), [olderSplit]);
+  assert.deepEqual(filterSplitsBySearch([split(), olderSplit], '1255.00'), [olderSplit]);
+  assert.equal(filterSplitsBySearch([split(), olderSplit], '').length, 2);
+});
+
 test('accepted partial repayment reduces only the debtor obligation', () => {
   const balances = calculateNetBalances([split()], [settlement()]);
   assert.deepEqual(balances, { A: 160000, B: -60000, C: -100000 });
@@ -96,6 +119,12 @@ test('pending friend-level requests do not change balances', () => {
     amountInPaise: 25000, status: 'pending' as const, idempotencyKey: 'friend-pending-key',
   };
   assert.deepEqual(calculateFriendNetBalances([split()], [], [pendingPayment]), calculateNetBalances([split()]));
+});
+
+test('settlement account balance uses paise value when rupee balance is stale', () => {
+  assert.equal(readSettlementAccountBalanceInPaise(125_000, 1_500), 125_000);
+  assert.equal(readSettlementAccountBalanceInPaise(undefined, 1_250.75), 125_075);
+  assert.throws(() => readSettlementAccountBalanceInPaise(undefined, -1), /non-negative/);
 });
 
 test('custom allocations reject invalid totals and duplicate users', () => {

@@ -65,6 +65,19 @@ export type CliqueBalanceState = {
   availableBalances: Record<string, number>;
 };
 
+export function readSettlementAccountBalanceInPaise(
+  balanceInPaise: unknown,
+  balance: unknown,
+): number {
+  const amount = typeof balanceInPaise === 'number' && Number.isSafeInteger(balanceInPaise)
+    ? balanceInPaise
+    : Math.round(Number(balance ?? 0) * 100);
+  if (!Number.isSafeInteger(amount) || amount < 0) {
+    throw new Error("Account balance must be a valid non-negative whole-paise amount");
+  }
+  return amount;
+}
+
 type PairState = {
   first: string;
   second: string;

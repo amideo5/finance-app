@@ -13,6 +13,30 @@ export interface SettlementSuggestion {
   settlementMode?: 'clique_net';
 }
 
+export function filterSplitsBySearch(splits: SharedExpenseSplit[], searchQuery: string): SharedExpenseSplit[] {
+  const query = searchQuery.trim().toLowerCase();
+  if (!query) return splits;
+
+  return splits.filter((split) => {
+    const status = String(split.settlementDisplayStatus || split.status).replaceAll('_', ' ');
+    const participantDetails = split.participants
+      .flatMap((participant) => [participant.displayName, participant.userId])
+      .filter(Boolean);
+    const searchable = [
+      split.id,
+      split.title,
+      split.description,
+      split.sourceDate,
+      split.sourceCategory,
+      status,
+      (split.totalAmountInPaise / 100).toFixed(2),
+      String(split.totalAmountInPaise),
+      ...participantDetails,
+    ].filter(Boolean).join(' ').toLowerCase();
+    return searchable.includes(query);
+  });
+}
+
 export function allocateEqualShares(totalAmountInPaise: number, userIds: string[]): SplitParticipant[] {
   validatePositivePaise(totalAmountInPaise, 'Total');
   assertUniqueParticipants(userIds);
